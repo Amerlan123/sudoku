@@ -1,0 +1,885 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f3ea">
+  <link rel="icon" href="data:,">
+  <title>Судоку — расширенная версия</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    h1, h2, p { margin: 0; }
+    h1, h2 { font-family: Georgia, "Times New Roman", serif; }
+    .row
+    {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+    }
+    button, [role="gridcell"]
+    {
+      font: inherit;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    [role="gridcell"]
+    {
+      display: grid; place-items: center;
+      min-width: 0; min-height: 0;
+      padding: 0; border: 0;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      border-radius: 0; color: var(--green);
+      background: var(--card);
+      font-size: clamp(1.05rem, 3.8vw, 2.1rem);
+      font-variant-numeric: tabular-nums;
+      font-weight: 500; cursor: pointer;
+      outline: none; user-select: none;
+    }
+    .row > :nth-child(3n):not(:last-child)
+    {
+      border-right: 2px solid var(--green);
+    }
+    .row > :last-child { border-right: 0; }
+    .row:nth-child(3n):not(:last-child) > *
+    {
+      border-bottom: 2px solid var(--green);
+    }
+    .row:last-child > * { border-bottom: 0; }
+    .cell.given
+    {
+      color: var(--ink); background: var(--given);
+      font-weight: 750;
+    }
+    .cell.related { background: var(--related); }
+    .cell.given.related { background: var(--given-related); }
+    .cell.selected
+    {
+      background: var(--focus);
+      box-shadow: inset 0 0 0 2px var(--green);
+      z-index: 1;
+    }
+    .cell.conflict
+    {
+      color: var(--error); background: var(--error-bg);
+      text-decoration: underline; text-underline-offset: .15em;
+      text-decoration-thickness: .075em;
+    }
+    .board.solved .cell.selected { background: #d5e8d8; }
+    @media (hover: hover)
+    {
+      .cell:not(.selected):not(.conflict):hover { background: #d6e8df; }
+    }
+    .board-meta
+    {
+      margin-top: 14px; display: flex;
+      flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 7px 12px;
+      font-size: .865rem; color: var(--muted);
+    }
+    .board-meta strong
+    {
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .legend
+    {
+      display: inline-flex; gap: 7px;
+      align-items: center;
+    }
+    .legend::before
+    {
+      content: ""; width: 11px;
+      height: 11px; border: 1px solid #91a599;
+      background: var(--given-related); border-radius: 2px;
+    }
+    h2 { font-size: clamp(26px, 3.5vw, 34px); line-height: 1.07; }
+    .lead
+    {
+      color: var(--muted); line-height: 1.45;
+      margin-top: 9px; font-size: .96rem;
+    }
+    .pad
+    {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .pad button, .actions button
+    {
+      min-width: 0; border-radius: 8px;
+      border: 1px solid var(--line); color: var(--ink);
+      background: var(--given); cursor: pointer;
+    }
+    @media (hover: hover)
+    {
+      .pad button:not(:disabled):hover, .actions button:not(:disabled):hover
+      {
+        background: #dce9de;
+      }
+      .actions .new:hover { background: #173d31; }
+    }
+    button:focus-visible
+    {
+      outline: 2px solid var(--green); outline-offset: 3px;
+    }
+    .cell:focus-visible { box-shadow: inset 0 0 0 3px var(--green); }
+    button:disabled { opacity: .48; cursor: default; }
+    .status.warning { background: var(--error-bg); color: var(--error); }
+    .status.success { background: #d8ebdc; font-weight: 700; }
+    .keys
+    {
+      margin-top: 13px; color: var(--muted);
+      font-size: .82rem; line-height: 1.45;
+    }
+    @media (max-width: 690px)
+    {
+      .board-meta { margin-top: 9px; }
+      .lead { margin-top: 5px; }
+    }
+    @media (max-width: 360px)
+    {
+      .board-meta { font-size: .77rem; }
+    }
+    :root
+    {
+      color-scheme: light; --error: #8d2923;
+      --error-bg: #f8ded7;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      --paper: #f0f3ed; --card: #ffffff;
+      --ink: #16362e; --green: #245c4b;
+      --muted: #526b61; --line: #c8d6cb;
+      --given: #e7eee6; --related: #eef4ee;
+      --given-related: #dbe9df; --focus: #f8e6ab;
+    }
+    body
+    {
+      margin: 0; color: var(--ink);
+      min-width: 0;
+      background: radial-gradient(ellipse at 10% 0%,
+          #e0eadf 0%, transparent 58%),
+          var(--paper);
+    }
+    .layout
+    {
+      margin: 0 auto;
+      width: min(1040px, calc(100% - 64px));
+      padding: clamp(22px,4vh,48px) 0 32px;
+    }
+    .intro
+    {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 22px; margin-bottom: 24px;
+    }
+    .eyebrow
+    {
+      color: var(--green); font-size: .75rem;
+      font-weight: 800; letter-spacing: .14em;
+      margin-bottom: 12px;
+    }
+    h1
+    {
+      line-height: .96; font-weight: 700;
+      font-size: clamp(50px,7vw,78px); letter-spacing: -.055em;
+    }
+    .title-dot { color: #65937a; }
+    .rules
+    {
+      color: var(--muted);
+      font-size: clamp(.95rem, 2.4vw, 1.075rem);
+      line-height: 1.5; margin-top: 12px;
+      max-width: 76ch;
+    }
+    .game
+    {
+      display: grid; align-items: start;
+      grid-template-columns: minmax(0, 1.45fr) minmax(265px,1fr);
+      gap: 28px;
+    }
+    .board
+    {
+      display: grid;
+      grid-template-rows: repeat(9, minmax(0, 1fr));
+      aspect-ratio: 1; border: 2px solid var(--green);
+      background: var(--card); overflow: hidden;
+      border-radius: 9px; box-shadow: 0 12px 32px #17382c10;
+    }
+    .controls
+    {
+      border: 1px solid var(--line); background: var(--card);
+      border-radius: 16px; padding: 24px;
+      box-shadow: 0 8px 26px #17382c0d;
+    }
+    .pad button
+    {
+      font-size: 1.23rem; font-weight: 700;
+      min-height: 53px;
+    }
+    .actions button
+    {
+      padding: 8px 5px; font-size: .9rem;
+      font-weight: 700; min-height: 48px;
+    }
+    .progress-track
+    {
+      height: 6px; background: #dce5dc;
+      border-radius: 999px; overflow: hidden;
+      margin-top: 12px;
+    }
+    .progress-track span
+    {
+      display: block; height: 100%;
+      background: #4d8a6e; border-radius: 999px;
+      transition: width .12s ease;
+    }
+    .status
+    {
+      margin-top: 17px; border-radius: 8px;
+      background: #e7f0e9; padding: 11px 12px;
+      display: grid; align-items: center;
+      font-size: .9rem; line-height: 1.4;
+      color: var(--ink);
+    }
+    @media (max-width:690px)
+    {
+      .layout { width: min(500px,calc(100% - 28px)); padding-top: 20px; }
+      .game { grid-template-columns: minmax(0,1fr); gap: 17px; }
+      .intro { padding-bottom: 14px; margin-bottom: 15px; }
+      .eyebrow { margin-bottom: 8px; }
+      .controls { padding: 16px; }
+      .pad button { min-height: 44px; }
+    }
+    @media (max-width:360px)
+    {
+      .layout { width: calc(100% - 24px); }
+    }
+    @media (prefers-reduced-motion:reduce)
+    {
+      .progress-track span { transition: none; }
+    }
+    .session-bar
+    {
+      display: flex; flex-wrap: wrap;
+      gap: 10px 20px; align-items: center;
+      margin-bottom: 16px;
+    }
+    .session-bar label
+    {
+      font-size: .85rem; font-weight: 700;
+      color: var(--muted);
+    }
+    .session-bar select
+    {
+      font: inherit; border: 1px solid var(--line);
+      padding: 8px 10px; border-radius: 8px;
+      background: var(--card); color: var(--ink);
+      margin-left: 6px;
+    }
+    .session-bar .timer
+    {
+      margin-left: auto; font-size: .9rem;
+      color: var(--muted);
+    }
+    #timer
+    {
+      font-size: 1.15rem; color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .cell { position: relative; }
+    .cell .candidates
+    {
+      display: grid;
+      grid-template-columns: repeat(3,1fr);
+      grid-template-rows: repeat(3,1fr); width: 92%;
+      height: 92%; align-items: center;
+      color: var(--muted); font-size: clamp(7px,1.35vw,15px);
+      line-height: 1; font-weight: 500;
+      text-decoration: none;
+    }
+    .actions
+    {
+      display: grid; gap: 8px;
+      margin-top: 12px;
+      grid-template-columns: repeat(2,minmax(0,1fr));
+    }
+    .actions .new
+    {
+      color: white; background: var(--green);
+      border-color: var(--green); grid-column: 1/-1;
+    }
+    @media (hover:hover)
+    {
+      .actions .new:not(:disabled):hover { background: #173d31; }
+      .actions button[aria-pressed="true"]:not(:disabled):hover
+      {
+        background: #173d31;
+      }
+    }
+    .actions button[aria-pressed="true"]
+    {
+      background: var(--green); color: white;
+      border-color: var(--green);
+    }
+    .save-info
+    {
+      margin-top: 10px; font-size: .78rem;
+      color: var(--muted); line-height: 1.4;
+    }
+    .controls .pad { margin-top: 14px; }
+    .controls .status { min-height: 54px; }
+    @media (max-width:420px)
+    {
+      .session-bar { gap: 8px 12px; }
+      .session-bar .timer { margin-left: 0; }
+      .cell .candidates { font-size: clamp(7px,2.1vw,12px); }
+    }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <header class="intro">
+      <div class="eyebrow">ЛОГИЧЕСКАЯ ИГРА / 9 × 9</div>
+      <h1>Судоку<span class="title-dot">.</span></h1>
+      <p class="rules" id="rules">
+        Заполните поле цифрами от 1 до 9. Каждая цифра должна встретиться
+        только один раз в каждой строке, столбце и блоке 3 × 3.
+      </p>
+    </header>
+    <div class="session-bar">
+      <label for="difficulty">Следующая партия:
+        <select id="difficulty">
+          <option value="easy">Лёгкая (до 36 пропусков)</option>
+          <option value="normal" selected>Средняя (до 46 пропусков)</option>
+          <option value="hard">Сложная (до 52 пропусков)</option>
+        </select>
+      </label>
+      <span class="timer">Время: <strong id="timer">00:00</strong></span>
+    </div>
+    <div class="game">
+      <section aria-label="Игровое поле">
+        <div class="board" id="board" role="grid"
+          aria-label="Поле судоку 9 на 9" aria-describedby="rules"
+          aria-rowcount="9" aria-colcount="9"></div>
+        <div class="board-meta">
+          <span>Пустые клетки: <strong id="remaining"></strong></span>
+          <span class="legend">Исходная цифра</span>
+          <span>Уровень: <strong id="active-level"></strong></span>
+        </div>
+        <div class="progress-track" role="progressbar"
+          aria-label="Заполнение поля" aria-valuemin="0"
+          aria-valuemax="81" aria-valuenow="0" id="progress"><span></span>
+        </div>
+      </section>
+      <section class="controls" aria-labelledby="controls-title">
+        <h2 id="controls-title">Ход игры</h2>
+        <p class="lead">Выберите клетку и введите цифру.</p>
+        <div class="pad" id="pad" role="group" aria-label="Ввод цифр"></div>
+        <div class="actions">
+          <button type="button" id="erase">Стереть</button>
+          <button type="button" id="undo">Отменить ход</button>
+          <button type="button" id="notes" aria-pressed="false">Заметки</button>
+          <button type="button" id="hint">Подсказка</button>
+          <button type="button" class="new" id="new-game">Новая игра</button>
+        </div>
+        <p class="status" id="status" role="status" aria-atomic="true"></p>
+        <p class="save-info" id="save-info"></p>
+        <p class="keys">
+          Клавиатура: стрелки — выбор клетки, 1–9 — ввод,
+          Delete / Backspace — очистка. Ctrl+Z — отмена.
+          В режиме заметок цифры переключают кандидатов в пустой клетке.
+        </p>
+      </section>
+    </div>
+  </main>
+  <script>
+  "use strict";
+  const indices = [];
+
+  // Координаты клеток
+  function rowOf(i)
+  {
+    return Math.floor(i / 9);
+  }
+  function columnOf(i)
+  {
+    return i % 9;
+  }
+  function blockOf(i)
+  {
+    return Math.floor(rowOf(i) / 3) * 3 + Math.floor(columnOf(i) / 3);
+  }
+  function related(a, b)
+  {
+    return a !== b && (rowOf(a) === rowOf(b) ||
+      columnOf(a) === columnOf(b) || blockOf(a) === blockOf(b));
+  }
+  const peers = [];
+  for (let i = 0; i < 81; i++) {
+    indices.push(i);
+    peers[i] = [];
+    for (let j = 0; j < 81; j++)
+      if (related(i, j)) peers[i].push(j);
+  }
+
+  // Проверка поля
+  function validDigit(d)
+  {
+    return Number.isInteger(d) && d >= 0 && d <= 9;
+  }
+  function hasValidValues(board)
+  {
+    if (!Array.isArray(board) || board.length !== 81) return false;
+    for (const digit of board) if (!validDigit(digit)) return false;
+    return true;
+  }
+  function conflicts(board)
+  {
+    const errors = [];
+    for (const i of indices) {
+      if (board[i] === 0) continue;
+      for (const peer of peers[i]) {
+        if (board[i] === board[peer]) {
+          errors.push(i);
+          break;
+        }
+      }
+    }
+    return errors;
+  }
+
+  // Генерация судоку
+  function shuffle(values, random = Math.random)
+  {
+    for (let i = values.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      const temp = values[i];
+      values[i] = values[j];
+      values[j] = temp;
+    }
+    return values;
+  }
+  function possibleDigits(board, index)
+  {
+    const used = [];
+    for (const peer of peers[index]) used[board[peer]] = true;
+    const options = [];
+    for (let d = 1; d <= 9; d++)
+      if (!used[d]) options.push(d);
+    return options;
+  }
+  function search(board, limit, random)
+  {
+    if (!Number.isInteger(limit) || limit < 1 ||
+        !hasValidValues(board) || conflicts(board).length)
+      return { count: 0, first: null };
+    const working = board.slice();
+    let count = 0, first = null;
+    function visit()
+    {
+      let chosen = -1, options = [];
+      for (const i of indices) {
+        if (working[i] !== 0) continue;
+        const available = possibleDigits(working, i);
+        if (available.length === 0) return;
+        if (chosen === -1 || available.length < options.length) {
+          chosen = i;
+          options = available;
+        }
+      }
+      if (chosen === -1) {
+        count++;
+        if (first === null) first = working.slice();
+        return;
+      }
+      if (random) shuffle(options, random);
+      for (const digit of options) {
+        working[chosen] = digit;
+        visit();
+        working[chosen] = 0;
+        if (count >= limit) break;
+      }
+    }
+    visit();
+    return { count, first };
+  }
+  function countSolutions(board)
+  {
+    return search(board, 2).count;
+  }
+  function generate(random = Math.random, target = 46)
+  {
+    const solution = search(Array(81).fill(0), 1, random).first;
+    const puzzle = solution.slice();
+    const order = shuffle(indices.slice(), random);
+    let removed = 0;
+    for (const index of order) {
+      if (removed >= target) break;
+      const digit = puzzle[index];
+      puzzle[index] = 0;
+      if (countSolutions(puzzle) === 1) removed++;
+      else puzzle[index] = digit;
+    }
+    return { puzzle, solution };
+  }
+
+  // Проверка решения
+  function matchesPuzzle(board, puzzle)
+  {
+    if (!hasValidValues(board)) return false;
+    for (const i of indices)
+      if (puzzle[i] && board[i] !== puzzle[i]) return false;
+    return true;
+  }
+  function isSolved(board, puzzle)
+  {
+    return hasValidValues(puzzle) && matchesPuzzle(board, puzzle) &&
+      !board.includes(0) && conflicts(board).length === 0;
+  }
+
+  // Элементы интерфейса
+  function byId(id)
+  {
+    return document.getElementById(id);
+  }
+  const grid = byId("board"), pad = byId("pad");
+  const difficulty = byId("difficulty"), status = byId("status");
+  const progress = byId("progress");
+  const erase = byId("erase"), undoButton = byId("undo");
+  const notesButton = byId("notes"), hintButton = byId("hint");
+  const levels = {
+    easy: { target: 36, label: "Лёгкая" },
+    normal: { target: 46, label: "Средняя" },
+    hard: { target: 52, label: "Сложная" }
+  };
+  const storageKey = "sudoku-course-v2";
+  let game, solution, finished, startedAt;
+
+  // Таймер и сохранение
+  function elapsedSeconds()
+  {
+    if (startedAt === null) return game.elapsed;
+    return Math.floor((Date.now() - startedAt) / 1000);
+  }
+  function updateTimer()
+  {
+    const seconds = elapsedSeconds();
+    const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+    const rest = String(seconds % 60).padStart(2, "0");
+    byId("timer").textContent = minutes + ":" + rest;
+  }
+  function saveGame()
+  {
+    game.elapsed = elapsedSeconds();
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(game));
+      byId("save-info").textContent =
+        "Партия автоматически сохраняется в этом браузере.";
+    } catch (error) {
+      byId("save-info").textContent =
+        "Локальное сохранение недоступно в этом браузере.";
+    }
+  }
+  function validIndex(i)
+  {
+    return Number.isInteger(i) && i >= 0 && i < 81;
+  }
+  function validState(board, marks, puzzle)
+  {
+    if (!matchesPuzzle(board, puzzle) ||
+        !Array.isArray(marks) || marks.length !== 81) return false;
+    for (const i of indices) {
+      const items = marks[i];
+      if (!Array.isArray(items) || (board[i] && items.length)) return false;
+      const seen = [];
+      for (const d of items) {
+        if (!validDigit(d) || d === 0 || seen[d]) return false;
+        seen[d] = true;
+      }
+    }
+    return true;
+  }
+  function restoreGame()
+  {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (!saved || !hasValidValues(saved.startingBoard) ||
+          !saved.startingBoard.includes(0) ||
+          !["easy", "normal", "hard"].includes(saved.level)) return false;
+      const puzzle = saved.startingBoard;
+      if (!validState(saved.currentBoard, saved.notes, puzzle)) return false;
+      const result = search(puzzle, 2);
+      if (result.count !== 1) return false;
+      game = saved;
+      solution = result.first;
+      difficulty.value = game.level;
+      if (!validIndex(game.selected)) game.selected = puzzle.indexOf(0);
+      const past = game.history;
+      game.history = [];
+      if (Array.isArray(past)) {
+        for (const move of past) {
+          if (move && validIndex(move.selected) &&
+              validState(move.board, move.notes, puzzle)) addMove(move);
+        }
+      }
+      game.noteMode = game.noteMode === true;
+      if (!Number.isSafeInteger(game.elapsed) || game.elapsed < 0) game.elapsed = 0;
+      finished = isSolved(game.currentBoard, puzzle);
+      startedAt = null;
+      if (!finished) startedAt = Date.now() - game.elapsed * 1000;
+      updateGame();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // История ходов
+  function addMove(move)
+  {
+    game.history.push(move);
+    if (game.history.length > 100) game.history.shift();
+  }
+  function rememberMove()
+  {
+    const copy = [];
+    for (const items of game.notes) copy.push(items.slice());
+    addMove({ board: game.currentBoard.slice(),
+      notes: copy, selected: game.selected });
+  }
+  function undoMove()
+  {
+    if (finished || !game.history.length) return;
+    const move = game.history.pop();
+    game.currentBoard = move.board;
+    game.notes = move.notes;
+    game.selected = move.selected;
+    updateGame();
+  }
+
+  // Обновление игры
+  function showStatus(message, kind = "")
+  {
+    status.className = "status";
+    if (kind) status.className += " " + kind;
+    status.textContent = message;
+  }
+  function updateGame()
+  {
+    const repeated = conflicts(game.currentBoard);
+    render(repeated);
+    if (finished) showStatus("Судоку решено!", "success");
+    else if (repeated.length)
+      showStatus("На поле есть повторы. " +
+        "Исправьте цифры в подчёркнутых клетках.", "warning");
+    else if (game.noteMode)
+      showStatus("Режим заметок: отметьте возможные цифры в пустой клетке.");
+    else showStatus("Заполните свободные клетки. Повторы будут подчёркнуты.");
+    updateTimer();
+    saveGame();
+  }
+
+  // Подсказки и заметки
+  function needsHint(i)
+  {
+    return !game.startingBoard[i] && game.currentBoard[i] !== solution[i];
+  }
+  function giveHint()
+  {
+    if (finished) return;
+    if (!needsHint(game.selected)) {
+      for (const i of indices) {
+        if (!needsHint(i)) continue;
+        game.selected = i;
+        break;
+      }
+    }
+    if (!needsHint(game.selected)) return;
+    enterDigit(solution[game.selected], true);
+    if (!finished && !conflicts(game.currentBoard).length)
+      showStatus("Подсказка: в выбранной клетке установлена правильная цифра.");
+  }
+  function toggleNotes()
+  {
+    if (finished) return;
+    game.noteMode = !game.noteMode;
+    updateGame();
+  }
+
+  // Создание элементов
+  function makeElement(tag, className = "")
+  {
+    const element = document.createElement(tag);
+    element.className = className;
+    if (tag === "button") element.type = "button";
+    return element;
+  }
+  const cellButtons = [];
+  for (const i of indices) {
+    if (i % 9 === 0) {
+      const row = makeElement("div", "row");
+      row.setAttribute("role", "row");
+      row.setAttribute("aria-rowindex", rowOf(i) + 1);
+      grid.append(row);
+    }
+    const cell = makeElement("button", "cell");
+    cell.setAttribute("role", "gridcell");
+    cell.setAttribute("aria-colindex", columnOf(i) + 1);
+    cell.addEventListener("click", function () { selectCell(i, true); });
+    grid.lastElementChild.append(cell);
+    cellButtons.push(cell);
+  }
+  for (let d = 1; d <= 9; d++) {
+    const button = makeElement("button");
+    button.textContent = d;
+    button.setAttribute("aria-label", "Ввести " + d);
+    button.addEventListener("click", function () { enterDigit(d); });
+    pad.append(button);
+  }
+
+  // Отображение поля
+  function render(repeated = conflicts(game.currentBoard))
+  {
+    let blanks = 0;
+    for (const i of indices) {
+      const cell = cellButtons[i], digit = game.currentBoard[i];
+      const given = game.startingBoard[i] !== 0;
+      const error = repeated.includes(i), marks = game.notes[i];
+      cell.textContent = digit || "";
+      let description = "пусто";
+      if (digit) {
+        description = "цифра " + digit;
+        if (given) description = "исходная " + description;
+      } else {
+        blanks++;
+        if (marks.length) {
+          const candidates = makeElement("span", "candidates");
+          candidates.setAttribute("aria-hidden", "true");
+          for (let d = 1; d <= 9; d++) {
+            const mark = makeElement("span");
+            if (marks.includes(d)) mark.textContent = d;
+            candidates.append(mark);
+          }
+          cell.append(candidates);
+          description = "заметки " + marks.join(", ");
+        }
+      }
+      cell.tabIndex = -1;
+      if (i === game.selected) cell.tabIndex = 0;
+      cell.classList.toggle("given", given);
+      cell.classList.toggle("related", related(game.selected, i));
+      cell.classList.toggle("selected", i === game.selected);
+      cell.classList.toggle("conflict", error);
+      cell.setAttribute("aria-selected", String(i === game.selected));
+      cell.setAttribute("aria-readonly", String(given || finished));
+      if (error) description += ", повтор";
+      cell.setAttribute("aria-label", "Строка " + (rowOf(i) + 1) +
+        ", столбец " + (columnOf(i) + 1) + ", " + description);
+    }
+    grid.classList.toggle("solved", finished);
+    byId("remaining").textContent = blanks;
+    progress.setAttribute("aria-valuenow", String(81 - blanks));
+    progress.firstElementChild.style.width = (81 - blanks) / 81 * 100 + "%";
+    undoButton.disabled = finished || !game.history.length;
+    for (const button of pad.children) button.disabled = finished;
+    erase.disabled = notesButton.disabled = hintButton.disabled = finished;
+    notesButton.setAttribute("aria-pressed", String(game.noteMode));
+    byId("active-level").textContent = levels[game.level].label;
+  }
+  function selectCell(i, focus)
+  {
+    if (!validIndex(i)) return;
+    game.selected = i;
+    render();
+    if (focus) cellButtons[i].focus();
+    saveGame();
+  }
+
+  // Ввод цифр
+  function enterDigit(digit, forceValue = false)
+  {
+    if (finished || !validDigit(digit)) return;
+    const i = game.selected;
+    if (game.startingBoard[i]) {
+      showStatus("Исходную цифру изменить нельзя.", "warning");
+      return;
+    }
+    const marking = game.noteMode && !forceValue && digit !== 0;
+    if (marking && game.currentBoard[i]) {
+      showStatus("Заметки доступны только в пустой клетке.", "warning");
+      return;
+    }
+    const marks = game.notes[i];
+    if (!marking && game.currentBoard[i] === digit && !marks.length) return;
+    rememberMove();
+    if (marking) {
+      const pos = marks.indexOf(digit);
+      if (pos !== -1) marks.splice(pos, 1);
+      else marks.push(digit);
+      marks.sort();
+    } else {
+      game.currentBoard[i] = digit;
+      game.notes[i] = [];
+      finished = isSolved(game.currentBoard, game.startingBoard);
+      if (finished) {
+        game.elapsed = elapsedSeconds();
+        startedAt = null;
+      }
+    }
+    updateGame();
+  }
+
+  // Новая партия
+  function startGame(focus = false)
+  {
+    const level = difficulty.value;
+    let generated;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      generated = generate(Math.random, levels[level].target);
+      if (!game || generated.puzzle.join() !== game.startingBoard.join()) break;
+    }
+    const puzzle = generated.puzzle;
+    solution = generated.solution;
+    game = { startingBoard: puzzle, currentBoard: puzzle.slice(),
+      notes: [], history: [], level, selected: puzzle.indexOf(0),
+      elapsed: 0, noteMode: false };
+    for (const i of indices) game.notes.push([]);
+    finished = false;
+    startedAt = Date.now();
+    updateGame();
+    if (focus) cellButtons[game.selected].focus();
+  }
+  erase.addEventListener("click", function () { enterDigit(0); });
+  byId("new-game").addEventListener("click", function () { startGame(true); });
+  undoButton.addEventListener("click", undoMove);
+  notesButton.addEventListener("click", toggleNotes);
+  hintButton.addEventListener("click", giveHint);
+  window.addEventListener("pagehide", saveGame);
+  setInterval(updateTimer, 250);
+  setInterval(saveGame, 5000);
+  document.addEventListener("keydown", function (event) {
+    if (event.isComposing || event.target.tagName === "SELECT") return;
+    const key = event.key;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey &&
+        key.toLowerCase() === "z") {
+      event.preventDefault();
+      undoMove();
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (key.length === 1 && key >= "1" && key <= "9")
+      enterDigit(Number(key));
+    else if (key === "Delete" || key === "Backspace") {
+      enterDigit(0);
+    } else if (grid.contains(event.target) && key.startsWith("Arrow")) {
+      let r = rowOf(game.selected), c = columnOf(game.selected);
+      if (key === "ArrowUp" && r > 0) r--;
+      if (key === "ArrowDown" && r < 8) r++;
+      if (key === "ArrowLeft" && c > 0) c--;
+      if (key === "ArrowRight" && c < 8) c++;
+      selectCell(r * 9 + c, true);
+    } else return;
+    event.preventDefault();
+  });
+  if (!restoreGame()) startGame();
+  </script>
+</body>
+</html>
